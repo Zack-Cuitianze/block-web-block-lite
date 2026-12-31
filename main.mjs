@@ -25,11 +25,6 @@ const TEXT = {
     helpPrivacyValue: "书签只保存在本插件的本地存储里，不申请联网权限。",
     helpBrowserLabel: "浏览器打开",
     helpBrowserValue: "无法嵌入的页面，可用“在浏览器中打开”作为备用。",
-    dialogTitle: "插入网页链接",
-    dialogMeta: "链接会作为独立段落写入当前笔记。",
-    dialogSaveLabel: "同时收藏到 Web Block Lite",
-    dialogInsert: "插入链接",
-    dialogCancel: "取消",
     empty: "请输入 HTTPS 链接。",
     tooLong: "链接过长，最多支持 4096 个字符。",
     httpsOnly: "仅支持 https:// 开头的链接。",
@@ -50,9 +45,7 @@ const TEXT = {
     openUnavailable: "浏览器只能在你点击按钮时打开，请再点一次。",
     openFailed: "无法打开系统浏览器，请重试。",
     cannotOpenPanel: "无法打开书签面板。",
-    cannotOpenDialog: "无法打开链接对话框。",
-    unknownAction: "这个操作不受支持。",
-    canceled: "已取消。"
+    unknownAction: "这个操作不受支持。"
   },
   en: {
     pageTitle: "Web Block Lite",
@@ -74,11 +67,6 @@ const TEXT = {
     helpPrivacyValue: "Bookmarks stay in this plugin's local storage. No network permission is requested.",
     helpBrowserLabel: "Browser fallback",
     helpBrowserValue: "Use Open in Browser for pages that cannot be embedded.",
-    dialogTitle: "Insert Web Page Link",
-    dialogMeta: "The link is inserted as its own paragraph in the current note.",
-    dialogSaveLabel: "Also save to Web Block Lite",
-    dialogInsert: "Insert Link",
-    dialogCancel: "Cancel",
     empty: "Enter an HTTPS link.",
     tooLong: "The link is too long (maximum 4096 characters).",
     httpsOnly: "Only https:// links are supported.",
@@ -99,9 +87,7 @@ const TEXT = {
     openUnavailable: "The browser can only open from your click. Try the button again.",
     openFailed: "Could not open the default browser. Please try again.",
     cannotOpenPanel: "Could not open the bookmark panel.",
-    cannotOpenDialog: "Could not open the link dialog.",
-    unknownAction: "This action is not supported.",
-    canceled: "Canceled."
+    unknownAction: "This action is not supported."
   }
 };
 
@@ -462,62 +448,6 @@ function buildLibraryPage(library, values, status) {
   return page;
 }
 
-function dialogValues(input) {
-  const values = input && typeof input === "object" ? input : {};
-  return {
-    url: typeof values.url === "string" ? values.url : "",
-    title: typeof values.title === "string" ? values.title : "",
-    save: typeof values.save === "boolean" ? values.save : true
-  };
-}
-
-function buildDialogPage(input, status) {
-  const s = strings();
-  const values = dialogValues(input);
-  const page = {
-    title: s.dialogTitle,
-    cards: [
-      {
-        id: "card-quick-add",
-        meta: s.dialogMeta,
-        items: [
-          {
-            kind: "input",
-            id: "url",
-            label: s.urlLabel,
-            value: values.url,
-            placeholder: s.urlPlaceholder,
-            ...inputLayout()
-          },
-          {
-            kind: "input",
-            id: "title",
-            label: s.titleLabel,
-            value: values.title,
-            placeholder: s.titlePlaceholder,
-            ...inputLayout()
-          },
-          {
-            kind: "switch",
-            id: "save",
-            label: s.dialogSaveLabel,
-            value: values.save
-          },
-          {
-            kind: "actions",
-            buttons: [
-              { id: "dialog_insert", label: s.dialogInsert, variant: "primary" },
-              { id: "dialog_cancel", label: s.dialogCancel, variant: "secondary" }
-            ]
-          }
-        ]
-      }
-    ]
-  };
-  if (status) page.status = status;
-  return page;
-}
-
 function validationMessage(code) {
   const s = strings();
   const map = {
@@ -580,21 +510,6 @@ async function insertIntoNote(url, title) {
   }
 }
 
-function refreshOtherSurfaces(origin) {
-  for (const surface of ["settings_page", "panel:library"]) {
-    if (surface === origin) continue;
-    try {
-      // A closed surface cannot be refreshed. Do not let that unresolved
-      // best-effort call hold up the action that already changed user data.
-      void Promise.resolve(
-        globalThis.callHost("host.ui.refresh", { surface })
-      ).catch(() => {});
-    } catch {
-      // A closed surface cannot be refreshed; this is best-effort.
-    }
-  }
-}
-
 function pageFailure(status) {
   return { ok: false, tone: "error", status };
 }
@@ -607,14 +522,8 @@ async function handleCommand(params) {
       await globalThis.callHost("host.ui.toggle_panel", { id: "library" });
       return { ok: true };
     }
-    if (commandId === "quick_add") {
-      await globalThis.callHost("host.ui.open_dialog", { id: "quick_add" });
-      return { ok: true };
-    }
   } catch {
-    return pageFailure(
-      commandId === "quick_add" ? s.cannotOpenDialog : s.cannotOpenPanel
-    );
+    return pageFailure(s.cannotOpenPanel);
   }
   return pageFailure(s.unknownAction);
 }
@@ -622,9 +531,6 @@ async function handleCommand(params) {
 async function handleRender(params) {
   const s = strings();
   const surface = params.surface;
-  if (surface === "dialog:quick_add") {
-    return { page: buildDialogPage(params.values, "") };
-  }
   if (surface === "settings_page" || surface === "panel:library") {
     const loaded = await readLibrary();
     return {
@@ -636,80 +542,6 @@ async function handleRender(params) {
     };
   }
   return { page: buildLibraryPage(emptyLibrary(), {}, "") };
-}
-
-async function handleDialogAction(params) {
-  const s = strings();
-  const actionId = params.action_id;
-  const values = dialogValues(params.values);
-  if (actionId === "dialog_cancel") {
-    try {
-      await globalThis.callHost("host.ui.close_dialog", { id: "quick_add" });
-    } catch {
-      // Closing is best-effort in headless validation and already-closed windows.
-    }
-    return { ok: true, status: s.canceled };
-  }
-  if (actionId !== "dialog_insert") return pageFailure(s.unknownAction);
-
-  const checked = validateHttpsUrl(values.url);
-  if (!checked.ok) {
-    return {
-      ok: false,
-      tone: "error",
-      status: validationMessage(checked.error),
-      page: buildDialogPage(values, validationMessage(checked.error)),
-      values
-    };
-  }
-  const inserted = await insertIntoNote(checked.url, values.title);
-  if (!inserted.ok) {
-    const status = inserted.status || validationMessage(inserted.error);
-    return {
-      ok: false,
-      tone: "error",
-      status,
-      page: buildDialogPage(values, status),
-      values
-    };
-  }
-
-  let saveFailed = false;
-  if (values.save) {
-    try {
-      const loaded = await readLibrary();
-      const updated = upsertBookmark(
-        loaded.library,
-        checked.url,
-        values.title,
-        Date.now()
-      );
-      if (!updated.ok) {
-        saveFailed = true;
-      } else {
-        await writeLibrary(updated.library);
-      }
-    } catch {
-      saveFailed = true;
-    }
-  }
-  try {
-    await globalThis.callHost("host.ui.close_dialog", { id: "quick_add" });
-  } catch {
-    // Insertion already succeeded; do not report it as a failure if closing fails.
-  }
-  if (values.save) refreshOtherSurfaces("dialog:quick_add");
-  const status = saveFailed
-    ? s.insertAndSavePartial
-    : values.save
-      ? s.insertedSaved
-      : s.inserted;
-  return {
-    ok: true,
-    tone: saveFailed ? "warning" : "success",
-    status,
-    values: { url: "", title: "", save: true }
-  };
 }
 
 async function handleBookmarkAction(params, library) {
@@ -757,7 +589,6 @@ async function handleBookmarkAction(params, library) {
           values
         };
       }
-      refreshOtherSurfaces(surface);
       return {
         ok: true,
         tone: "success",
@@ -784,7 +615,6 @@ async function handleBookmarkAction(params, library) {
     } catch {
       saveFailed = true;
     }
-    refreshOtherSurfaces(surface);
     const status = saveFailed ? s.insertAndSavePartial : s.insertedSaved;
     return {
       ok: true,
@@ -842,7 +672,6 @@ async function handleBookmarkAction(params, library) {
         values
       };
     }
-    refreshOtherSurfaces(surface);
     return {
       ok: true,
       tone: "success",
@@ -878,9 +707,6 @@ async function handleBookmarkAction(params, library) {
 async function handleAction(params) {
   const s = strings();
   const surface = params.surface;
-  if (surface === "dialog:quick_add") {
-    return handleDialogAction(params);
-  }
   if (surface === "settings_page" || surface === "panel:library") {
     const loaded = await readLibrary();
     return handleBookmarkAction(params, loaded.library);
@@ -917,7 +743,6 @@ if (typeof globalThis.serve === "function") {
 
 export {
   MAX_BOOKMARKS,
-  buildDialogPage,
   buildLibraryPage,
   buildLinkInsertion,
   displayTitle,

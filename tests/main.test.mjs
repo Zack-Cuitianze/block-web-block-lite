@@ -22,7 +22,6 @@ function makeHost() {
     openError: null,
     storageSetError: null,
     storageGetError: null,
-    hangRefresh: false,
     call: async (method, params) => {
       host.calls.push({ method, params });
       if (method === "host.storage.get") {
@@ -48,17 +47,7 @@ function makeHost() {
         host.opened.push(params);
         return { ok: true };
       }
-      if (method === "host.ui.open_dialog") {
-        return { ok: true, dialog_token: "test-token" };
-      }
-      if (
-        method === "host.ui.close_dialog" ||
-        method === "host.ui.toggle_panel" ||
-        method === "host.ui.refresh"
-      ) {
-        if (method === "host.ui.refresh" && host.hangRefresh) {
-          return new Promise(() => {});
-        }
+      if (method === "host.ui.toggle_panel") {
         return { ok: true };
       }
       throw new Error(`Unexpected host method: ${method}`);
@@ -115,7 +104,7 @@ test("manifest uses the narrow permission set and declared contributions", async
   assert.equal(manifest.app, "blockmd");
   assert.equal(manifest.schema_version, 1);
   assert.equal(manifest.id, "web-block-lite");
-  assert.equal(manifest.version, "1.0.0");
+  assert.equal(manifest.version, "1.0.1");
   assert.equal(manifest.repo, "Zack-Cuitianze/block-web-block-lite");
   assert.deepEqual(manifest.permissions, ["editor:write", "system:open"]);
   assert.deepEqual(Object.keys(manifest.permission_reasons).sort(), [
@@ -126,11 +115,11 @@ test("manifest uses the narrow permission set and declared contributions", async
   assert.deepEqual(manifest.surfaces, ["settings_page"]);
   assert.deepEqual(
     manifest.contributes.commands.map((entry) => entry.id),
-    ["open_library", "quick_add"]
+    ["open_library"]
   );
-  assert.equal(manifest.contributes.slash_menu[0].command, "quick_add");
+  assert.equal(manifest.contributes.slash_menu[0].command, "open_library");
   assert.equal(manifest.contributes.titlebar_buttons[0].panel, "library");
-  assert.equal(manifest.contributes.dialogs[0].width, 440);
+  assert.equal(manifest.contributes.dialogs, undefined);
 });
 
 test("HTTPS validation normalizes URLs and rejects unsafe forms", () => {
@@ -306,16 +295,6 @@ test("pages use unique IDs and localize every built-in label", async () => {
     /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/.test(JSON.stringify(english)),
     false
   );
-  const dialog = plugin.buildDialogPage({}, "");
-  assert.equal(dialog.cards[0].items[2].value, true);
-  assert.equal(
-    /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/.test(JSON.stringify(dialog)),
-    false
-  );
-  const inputs = plugin.buildDialogPage({ url: "https://example.com", title: "Demo" }, "");
-  assert.equal(inputs.cards[0].items[0].value, "https://example.com");
-  assert.equal(inputs.cards[0].items[1].value, "Demo");
-
   await rpc("plugin.event", { event: "locale.changed", locale: "zh-CN" });
   const chinese = plugin.buildLibraryPage(SAMPLE_LIBRARY, {}, "");
   assert.equal(chinese.cards[0].title, "添加网页");
@@ -324,105 +303,6 @@ test("pages use unique IDs and localize every built-in label", async () => {
     plugin.buildLibraryPage(SAMPLE_LIBRARY, {}, "").cards[0].items[0].layout,
     "stacked"
   );
-});
-
-test("quick-add dialog inserts, saves, clears fields, and refreshes surfaces", async () => {
-  const host = await useHost();
-  const rendered = await rpc("plugin.render", { surface: "dialog:quick_add", values: {} });
-  assert.equal(rendered.page.title, "Insert Web Page Link");
-  assert.equal(rendered.page.cards[0].items[0].layout, "stacked");
-  assert.equal(rendered.page.cards[0].items[2].value, true);
-
-  const invalid = await rpc("plugin.action", {
-    surface: "dialog:quick_add",
-    action_id: "dialog_insert",
-    values: { url: "http://example.com", title: "Bad", save: true },
-    dialog_token: "test-token"
-  });
-  assert.equal(invalid.ok, false);
-  assert.equal(invalid.tone, "error");
-  assert.equal(invalid.status, "Only https:// links are supported.");
-  assert.equal(invalid.values.url, "http://example.com");
-  assert.equal(host.inserted.length, 0);
-  assert.equal(callsTo(host, "host.storage.set").length, 0);
-
-  const result = await rpc("plugin.action", {
-    surface: "dialog:quick_add",
-    action_id: "dialog_insert",
-    values: {
-      url: " https://example.com/a(b) ",
-      title: "Example [demo]",
-      save: true
-    },
-    dialog_token: "test-token"
-  });
-  assert.equal(result.ok, true);
-  assert.equal(result.tone, "success");
-  assert.equal(result.status, "Link inserted and saved to bookmarks.");
-  assert.deepEqual(result.values, { url: "", title: "", save: true });
-  assert.deepEqual(host.inserted, [
-    {
-      text: "\n\n[Example \\[demo\\]](https://example.com/a%28b%29)\n\n",
-      mode: "insert"
-    }
-  ]);
-  const stored = plugin.parseLibrary(
-    host.store.get("web-block-lite.library.v1")
-  );
-  assert.equal(stored.bookmarks.length, 1);
-  assert.equal(stored.bookmarks[0].title, "Example [demo]");
-  assert.equal(stored.bookmarks[0].url, "https://example.com/a(b)");
-  assert.equal(callsTo(host, "host.ui.close_dialog").length, 1);
-  assert.deepEqual(
-    callsTo(host, "host.ui.refresh").map((entry) => entry.params.surface),
-    ["settings_page", "panel:library"]
-  );
-});
-
-test("quick-add can insert without saving and keeps the dialog on write errors", async () => {
-  let host = await useHost();
-  const noSave = await rpc("plugin.action", {
-    surface: "dialog:quick_add",
-    action_id: "dialog_insert",
-    values: { url: "https://example.com/one", title: "", save: false }
-  });
-  assert.equal(noSave.ok, true);
-  assert.equal(noSave.status, "Link inserted. Hover it, or right-click and choose Embed Web Page.");
-  assert.equal(callsTo(host, "host.storage.set").length, 0);
-  assert.equal(callsTo(host, "host.ui.refresh").length, 0);
-  assert.equal(host.inserted[0].text, "\n\nhttps://example.com/one\n\n");
-
-  host = await useHost();
-  host.insertError = Object.assign(new Error("busy"), { code: -32006 });
-  const failed = await rpc("plugin.action", {
-    surface: "dialog:quick_add",
-    action_id: "dialog_insert",
-    values: { url: "https://example.com/two", title: "Two", save: true }
-  });
-  assert.equal(failed.ok, false);
-  assert.equal(
-    failed.status,
-    "Not inserted: the note is busy or saving. Try again shortly."
-  );
-  assert.equal(failed.values.url, "https://example.com/two");
-  assert.equal(failed.page.cards[0].items[0].value, "https://example.com/two");
-  assert.equal(callsTo(host, "host.storage.set").length, 0);
-  assert.equal(callsTo(host, "host.ui.close_dialog").length, 0);
-});
-
-test("dialog insertion reports a partial success when saving fails", async () => {
-  const host = await useHost();
-  host.storageSetError = new Error("disk full");
-  const result = await rpc("plugin.action", {
-    surface: "dialog:quick_add",
-    action_id: "dialog_insert",
-    values: { url: "https://example.com/partial", title: "Partial", save: true }
-  });
-  assert.equal(result.ok, true);
-  assert.equal(result.tone, "warning");
-  assert.equal(result.status, "Link inserted, but the bookmark could not be saved.");
-  assert.equal(host.inserted.length, 1);
-  assert.equal(callsTo(host, "host.ui.close_dialog").length, 1);
 });
 
 test("panel can save, insert-and-save, and re-render persisted bookmarks", async () => {
@@ -468,22 +348,18 @@ test("panel can save, insert-and-save, and re-render persisted bookmarks", async
   assert.equal(reopened.page.cards[1].title, "Saved");
 });
 
-test("a closed surface refresh cannot block a completed action", async () => {
+test("panel updates its returned page without cross-surface refresh calls", async () => {
   const host = await useHost();
-  host.hangRefresh = true;
-  const result = await Promise.race([
-    rpc("plugin.action", {
-      surface: "panel:library",
-      action_id: "add_insert",
-      values: { add_url: "https://example.com/live", add_title: "Live" }
-    }),
-    new Promise((_, reject) => {
-      setTimeout(() => reject(new Error("action waited for a closed surface")), 100);
-    })
-  ]);
+  const result = await rpc("plugin.action", {
+    surface: "panel:library",
+    action_id: "add_insert",
+    values: { add_url: "https://example.com/live", add_title: "Live" }
+  });
   assert.equal(result.ok, true);
   assert.equal(result.page.cards[1].title, "Live");
+  assert.equal(result.page.cards[0].meta, "HTTPS only · 1/50 bookmarks");
   assert.equal(host.inserted.length, 1);
+  assert.equal(callsTo(host, "host.ui.refresh").length, 0);
   assert.equal(
     plugin.parseLibrary(host.store.get("web-block-lite.library.v1")).bookmarks.length,
     1
@@ -573,8 +449,8 @@ test("commands, settings rendering, locale events, and shutdown behave correctly
   });
   assert.equal(opened.ok, true);
   assert.deepEqual(callsTo(host, "host.ui.toggle_panel")[0].params, { id: "library" });
-  await rpc("plugin.command", { command_id: "quick_add", context: { source: "slash_menu" } });
-  assert.deepEqual(callsTo(host, "host.ui.open_dialog")[0].params, { id: "quick_add" });
+  await rpc("plugin.command", { command_id: "open_library", context: { source: "slash_menu" } });
+  assert.equal(callsTo(host, "host.ui.toggle_panel").length, 2);
   const unknown = await rpc("plugin.command", { command_id: "missing" });
   assert.equal(unknown.ok, false);
   assert.equal(unknown.status, "This action is not supported.");
@@ -625,23 +501,4 @@ test("storage read/write failures degrade without losing existing data", async (
   });
   assert.equal(removeFailed.ok, false);
   assert.equal(plugin.parseLibrary(host.store.get("web-block-lite.library.v1")).bookmarks.length, 2);
-});
-
-test("dialog cancel is safe even if the host has no window", async () => {
-  const host = await useHost();
-  const originalCall = host.call;
-  host.call = async (method, params) => {
-    if (method === "host.ui.close_dialog") {
-      throw Object.assign(new Error("headless"), { code: -32005 });
-    }
-    return originalCall(method, params);
-  };
-  const result = await rpc("plugin.action", {
-    surface: "dialog:quick_add",
-    action_id: "dialog_cancel",
-    values: {}
-  });
-  assert.equal(result.ok, true);
-  assert.equal(result.status, "Canceled.");
-  assert.equal(host.inserted.length, 0);
 });

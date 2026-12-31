@@ -2,7 +2,7 @@
   "app": "blockmd",
   "schema_version": 1,
   "id": "web-block-lite",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Zack-Cuitianze",
   "repo": "Zack-Cuitianze/block-web-block-lite",
   "category": "tools",
@@ -11,8 +11,8 @@
     "en": "Web Block Lite"
   },
   "summary": {
-    "zh": "用书签面板和快捷对话框，把 HTTPS 链接插入笔记并交给 Block 原生展开。",
-    "en": "Insert HTTPS links from a bookmark panel or quick dialog and let Block embed the page."
+    "zh": "用书签侧栏管理 HTTPS 链接，一键插入笔记并交给 Block 原生展开。",
+    "en": "Manage HTTPS bookmarks in the sidebar, insert them into notes, and let Block embed the page."
   },
   "permissions": [
     "editor:write",
@@ -50,13 +50,6 @@
           "zh": "打开 Web Block Lite",
           "en": "Open Web Block Lite"
         }
-      },
-      {
-        "id": "quick_add",
-        "title": {
-          "zh": "插入网页链接",
-          "en": "Insert Web Page Link"
-        }
       }
     ],
     "panels": [
@@ -76,24 +69,6 @@
         }
       }
     ],
-    "dialogs": [
-      {
-        "id": "quick_add",
-        "title": {
-          "zh": "插入网页链接",
-          "en": "Insert Web Page Link"
-        },
-        "width": 440,
-        "icon": {
-          "view_box": "0 0 24 24",
-          "stroke_paths": [
-            "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z",
-            "M3 12h18",
-            "M12 3c3.5 3.2 3.5 14.8 0 18M12 3c-3.5 3.2-3.5 14.8 0 18"
-          ]
-        }
-      }
-    ],
     "slash_menu": [
       {
         "id": "web_link",
@@ -101,7 +76,7 @@
           "zh": "网页预览链接",
           "en": "Web Preview Link"
         },
-        "command": "quick_add",
+        "command": "open_library",
         "keywords": [
           "web",
           "link",

@@ -7,7 +7,7 @@ Web Block Lite is a lightweight bookmark and link-insertion plugin for Block. It
 ## Features
 
 - **Bookmark panel**: open it from the titlebar globe button or the command palette. Add, save, insert, and remove favorite pages, with room for up to 50 bookmarks.
-- **Quick insertion**: run "Insert Web Page Link" from the command palette, or choose "Web Preview Link" from the Markdown editor slash menu.
+- **Quick entry**: choose "Web Preview Link" from the Markdown editor slash menu to open the bookmark sidebar and add, save, and insert a page in one place.
 - **Standard Markdown**: the link is written as its own paragraph. For example:
 
   ```markdown
@@ -20,7 +20,7 @@ Web Block Lite is a lightweight bookmark and link-insertion plugin for Block. It
 
 ## Install
 
-1. Download `web-block-lite-1.0.0.tar.gz` from this repository's Releases page.
+1. Download `web-block-lite-1.0.1.tar.gz` from this repository's Releases page.
 2. Open the Block plugin page and install the local plugin package. Enable Web Block Lite.
 3. Approve two permissions on first use: insert into the current note, and open the default browser after a click.
 4. Click the Web Block Lite icon in the titlebar, or run "Open Web Block Lite" from the command palette.
@@ -38,12 +38,12 @@ The same bookmark panel is also available on the Web Block Lite settings page in
 
 "Save Only" stores the bookmark without writing to the note. Existing bookmark cards offer Insert, Open in Browser, and Remove.
 
-### Insert from the editor
+### Open the bookmark sidebar from the editor
 
-- Choose "Insert Web Page Link" in the command palette.
 - In an empty paragraph of the Markdown block editor, type `/`, search for "web", and choose "Web Preview Link".
-- Enter the URL and optional name, then choose whether to also save the page to Web Block Lite.
-- Choose "Insert Link". If the target note or selection has changed, the plugin refuses to write into the new selection and shows an error instead.
+- The Web Block Lite bookmark sidebar opens on the right. Enter the URL and optional display name, then choose "Insert & Save" or "Save Only".
+- The bookmark count and list update immediately after an insert or save, with no app restart required.
+- If the target note or selection has changed, the plugin refuses to write into the new selection and shows an error instead.
 
 ## Permissions
 
@@ -75,6 +75,7 @@ Other known limits:
 - Only `https://` URLs are accepted. URLs with credentials, control characters, or excessive length are rejected.
 - Preview rendering belongs to the Block host. Source mode shows only the ordinary Markdown link.
 - Some sites may not embed because of sign-in, cross-origin, or browser compatibility constraints. Use the browser fallback in that case. The Bilibili embedding compatibility issue in official Block is known to remain open.
+- For sites that redirect between the bare domain and `www`, such as Desmos, save the final reachable URL directly (for example, `https://www.desmos.com/calculator`) to avoid the host's cross-site redirect guard.
 - Hover previews, expand controls, and right-click embedding are owned by Block. The plugin cannot trigger them.
 
 ## Development and validation
