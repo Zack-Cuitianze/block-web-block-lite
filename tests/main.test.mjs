@@ -22,6 +22,7 @@ function makeHost() {
     openError: null,
     storageSetError: null,
     storageGetError: null,
+    hangRefresh: false,
     call: async (method, params) => {
       host.calls.push({ method, params });
       if (method === "host.storage.get") {
@@ -55,6 +56,9 @@ function makeHost() {
         method === "host.ui.toggle_panel" ||
         method === "host.ui.refresh"
       ) {
+        if (method === "host.ui.refresh" && host.hangRefresh) {
+          return new Promise(() => {});
+        }
         return { ok: true };
       }
       throw new Error(`Unexpected host method: ${method}`);
@@ -138,6 +142,18 @@ test("HTTPS validation normalizes URLs and rejects unsafe forms", () => {
     plugin.validateHttpsUrl("https://example.com/a(b)?x=1#part"),
     { ok: true, url: "https://example.com/a(b)?x=1#part" }
   );
+  assert.deepEqual(plugin.validateHttpsUrl("HTTPS://Example.COM:443?x=1"), {
+    ok: true,
+    url: "https://example.com/?x=1"
+  });
+  assert.deepEqual(plugin.validateHttpsUrl("https://example.com:8443/a"), {
+    ok: true,
+    url: "https://example.com:8443/a"
+  });
+  assert.deepEqual(plugin.validateHttpsUrl("https://[2001:DB8::1]:443/a"), {
+    ok: true,
+    url: "https://[2001:db8::1]/a"
+  });
   assert.equal(plugin.validateHttpsUrl("").error, "empty");
   assert.equal(plugin.validateHttpsUrl("   ").error, "empty");
   assert.equal(plugin.validateHttpsUrl(42).error, "empty");
@@ -151,10 +167,27 @@ test("HTTPS validation normalizes URLs and rejects unsafe forms", () => {
   assert.equal(plugin.validateHttpsUrl("https://example.com\\@evil.test").error, "invalid");
   assert.equal(plugin.validateHttpsUrl("https://example.com/\nnext").error, "invalid");
   assert.equal(plugin.validateHttpsUrl("https://example.com/<tag>").error, "invalid");
+  assert.equal(plugin.validateHttpsUrl("https://example.com:99999/").error, "invalid");
+  assert.equal(plugin.validateHttpsUrl("https://256.1.1.1/").error, "invalid");
+  assert.equal(plugin.validateHttpsUrl("https://-example.com/").error, "invalid");
+  assert.equal(plugin.validateHttpsUrl("https://example..com/").error, "invalid");
   assert.equal(
     plugin.validateHttpsUrl(`https://example.com/${"a".repeat(4096)}`).error,
     "too_long"
   );
+
+  const savedURL = globalThis.URL;
+  try {
+    globalThis.URL = function MissingURL() {
+      throw new Error("URL is unavailable in this runtime");
+    };
+    assert.equal(
+      plugin.validateHttpsUrl("https://www.desmos.com/calculator").ok,
+      true
+    );
+  } finally {
+    globalThis.URL = savedURL;
+  }
 });
 
 test("links are inserted as standalone Markdown paragraphs", () => {
@@ -433,6 +466,28 @@ test("panel can save, insert-and-save, and re-render persisted bookmarks", async
   const reopened = await rpc("plugin.render", { surface: "panel:library" });
   assert.equal(reopened.page.cards.length, 4);
   assert.equal(reopened.page.cards[1].title, "Saved");
+});
+
+test("a closed surface refresh cannot block a completed action", async () => {
+  const host = await useHost();
+  host.hangRefresh = true;
+  const result = await Promise.race([
+    rpc("plugin.action", {
+      surface: "panel:library",
+      action_id: "add_insert",
+      values: { add_url: "https://example.com/live", add_title: "Live" }
+    }),
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new Error("action waited for a closed surface")), 100);
+    })
+  ]);
+  assert.equal(result.ok, true);
+  assert.equal(result.page.cards[1].title, "Live");
+  assert.equal(host.inserted.length, 1);
+  assert.equal(
+    plugin.parseLibrary(host.store.get("web-block-lite.library.v1")).bookmarks.length,
+    1
+  );
 });
 
 test("bookmark actions insert, open with fallback, remove, and reject stale IDs", async () => {

@@ -13,6 +13,7 @@
 - 只申请 `editor:write` 和 `system:open` 两项权限，不申请联网权限。
 - 链接会写成独立段落的普通 Markdown；插件停用后链接仍然有效。
 - 对非 HTTPS、带凭据、含控制字符、超长网址和正在变化的笔记选区提供校验与错误提示。
+- 已在官方 `v1.0.1760` 隔离预览中验证斜杠命令、快捷插入、书签保存和面板“插入并收藏”；插入的链接由官方宿主显示“Link / Expand”网页入口。
 
 ## English
 
@@ -29,3 +30,4 @@
 - Requests only `editor:write` and `system:open`; no network permission is requested.
 - Links are written as ordinary Markdown in their own paragraph and remain usable if the plugin is disabled.
 - Validation and clear errors cover non-HTTPS URLs, credentials, control characters, oversized input, and changing note selections.
+- Verified in an isolated official `v1.0.1760` preview: slash command, quick insert, bookmark saving, and panel Insert & Save all work, and the host exposes the inserted link with its Link / Expand web actions.

@@ -134,18 +134,79 @@ function validateHttpsUrl(raw) {
   if (!input) return { ok: false, error: "empty" };
   if (input.length > MAX_URL_LENGTH) return { ok: false, error: "too_long" };
   if (!/^https:\/\//i.test(input)) return { ok: false, error: "https_only" };
-  if (/[\\\u0000-\u001f\u007f<>]/.test(input)) return { ok: false, error: "invalid" };
-  let parsed;
-  try {
-    parsed = new URL(input);
-  } catch {
-    return { ok: false, error: "invalid" };
+  if (/[\\\u0000-\u001f\u007f<>"\s]/.test(input)) return { ok: false, error: "invalid" };
+
+  // Block's plugin sandbox does not provide the browser WHATWG URL class.
+  // Parse the small HTTPS subset we accept without relying on host globals.
+  const rest = input.slice("https://".length);
+  const authorityEnd = rest.search(/[/?#]/);
+  const authority = authorityEnd === -1 ? rest : rest.slice(0, authorityEnd);
+  let suffix = authorityEnd === -1 ? "/" : rest.slice(authorityEnd);
+  if (!authority) return { ok: false, error: "invalid" };
+  if (authority.includes("@")) return { ok: false, error: "credentials" };
+
+  let hostname = "";
+  let port = "";
+  if (authority.startsWith("[")) {
+    const close = authority.indexOf("]");
+    if (close === -1) return { ok: false, error: "invalid" };
+    hostname = authority.slice(0, close + 1).toLowerCase();
+    const afterHost = authority.slice(close + 1);
+    if (afterHost) {
+      if (!afterHost.startsWith(":")) return { ok: false, error: "invalid" };
+      port = afterHost.slice(1);
+    }
+    const inner = hostname.slice(1, -1);
+    if (!/^[0-9a-f:.]+$/.test(inner) || !inner.includes(":")) {
+      return { ok: false, error: "invalid" };
+    }
+    if (inner.indexOf("::") !== inner.lastIndexOf("::")) {
+      return { ok: false, error: "invalid" };
+    }
+  } else {
+    const colon = authority.indexOf(":");
+    if (colon !== authority.lastIndexOf(":")) return { ok: false, error: "invalid" };
+    hostname = colon === -1 ? authority : authority.slice(0, colon);
+    port = colon === -1 ? "" : authority.slice(colon + 1);
+    hostname = hostname.toLowerCase();
+    if (!hostname) return { ok: false, error: "invalid" };
+    const labels = hostname.split(".");
+    const numericHost = /^[0-9.]+$/.test(hostname);
+    if (numericHost) {
+      const octets = hostname.split(".");
+      if (octets.length !== 4 || octets.some((part) => {
+        if (!/^(0|[1-9][0-9]{0,2})$/.test(part)) return true;
+        return Number(part) > 255;
+      })) {
+        return { ok: false, error: "invalid" };
+      }
+      hostname = octets.join(".");
+    } else {
+      for (const label of labels) {
+        if (!label || label.length > 63) return { ok: false, error: "invalid" };
+        if (label.startsWith("-") || label.endsWith("-")) {
+          return { ok: false, error: "invalid" };
+        }
+        for (const ch of label) {
+          const code = ch.codePointAt(0);
+          if (code < 128 && !/^[a-z0-9-]$/.test(ch)) {
+            return { ok: false, error: "invalid" };
+          }
+        }
+      }
+    }
   }
-  if (parsed.protocol !== "https:") return { ok: false, error: "https_only" };
-  if (parsed.username || parsed.password) return { ok: false, error: "credentials" };
-  if (!parsed.hostname) return { ok: false, error: "invalid" };
-  if (parsed.href.length > MAX_URL_LENGTH) return { ok: false, error: "too_long" };
-  return { ok: true, url: parsed.href };
+
+  if (port && !/^[0-9]{1,5}$/.test(port)) return { ok: false, error: "invalid" };
+  if (port) {
+    const portNumber = Number(port);
+    if (portNumber > 65535) return { ok: false, error: "invalid" };
+    port = portNumber === 443 ? "" : String(portNumber);
+  }
+  if (suffix.startsWith("?") || suffix.startsWith("#")) suffix = `/${suffix}`;
+  const url = `https://${hostname}${port ? `:${port}` : ""}${suffix}`;
+  if (url.length > MAX_URL_LENGTH) return { ok: false, error: "too_long" };
+  return { ok: true, url };
 }
 
 function escapeMarkdownLabel(title) {
@@ -519,11 +580,15 @@ async function insertIntoNote(url, title) {
   }
 }
 
-async function refreshOtherSurfaces(origin) {
+function refreshOtherSurfaces(origin) {
   for (const surface of ["settings_page", "panel:library"]) {
     if (surface === origin) continue;
     try {
-      await globalThis.callHost("host.ui.refresh", { surface });
+      // A closed surface cannot be refreshed. Do not let that unresolved
+      // best-effort call hold up the action that already changed user data.
+      void Promise.resolve(
+        globalThis.callHost("host.ui.refresh", { surface })
+      ).catch(() => {});
     } catch {
       // A closed surface cannot be refreshed; this is best-effort.
     }
@@ -633,7 +698,7 @@ async function handleDialogAction(params) {
   } catch {
     // Insertion already succeeded; do not report it as a failure if closing fails.
   }
-  if (values.save) await refreshOtherSurfaces("dialog:quick_add");
+  if (values.save) refreshOtherSurfaces("dialog:quick_add");
   const status = saveFailed
     ? s.insertAndSavePartial
     : values.save
@@ -692,7 +757,7 @@ async function handleBookmarkAction(params, library) {
           values
         };
       }
-      await refreshOtherSurfaces(surface);
+      refreshOtherSurfaces(surface);
       return {
         ok: true,
         tone: "success",
@@ -719,7 +784,7 @@ async function handleBookmarkAction(params, library) {
     } catch {
       saveFailed = true;
     }
-    await refreshOtherSurfaces(surface);
+    refreshOtherSurfaces(surface);
     const status = saveFailed ? s.insertAndSavePartial : s.insertedSaved;
     return {
       ok: true,
@@ -777,7 +842,7 @@ async function handleBookmarkAction(params, library) {
         values
       };
     }
-    await refreshOtherSurfaces(surface);
+    refreshOtherSurfaces(surface);
     return {
       ok: true,
       tone: "success",
